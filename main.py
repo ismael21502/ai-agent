@@ -1,7 +1,7 @@
 from typing import Annotated
 from typing_extensions import TypedDict
 
-from langchain_core.messages import AnyMessage, ToolMessage
+from langchain_core.messages import AnyMessage, ToolMessage, HumanMessage
 from langgraph.graph import StateGraph, START, END
 from langgraph.graph.message import add_messages
 from langgraph.prebuilt import ToolNode
@@ -20,13 +20,17 @@ from BuiltInTools.Google.gmail import getEmails, deleteEmail, readEmail
 from BuiltInTools.System.weather import getCurrentWeather, getWeatherBetween, getWeatherAt
 from message import addMessage, serializeMessage
 from dotenv import load_dotenv
-import time 
+import time
+import sys
 
 from langchain_community.tools import DuckDuckGoSearchRun
+from llm import agentModel
+
+startAgent = time.perf_counter()
 
 load_dotenv()
 
-#TODO: Buscar un lugar mejor para esto: 
+# TODO: Buscar un lugar mejor para esto:
 import requests
 def getLocation():
     try:
@@ -56,11 +60,13 @@ search = DuckDuckGoSearchRun()
 class State(TypedDict):
     messages: Annotated[list[AnyMessage], add_messages]
     memories: list[str]
-    currentEpisode: str
+    currentEpisode: dict
+    # Timing information for each node
+    node_timings: dict
 
-tools = [tvController, 
+tools = [tvController,
             search,
-            delegateToAI, 
+            delegateToAI,
             listFiles, readFile, findFiles, overwriteFile, createDirectory, moveFile,
             getCurrentTimeTool, addTime, substractTime, timeDiff,
             getEmails, deleteEmail, readEmail,
@@ -69,14 +75,6 @@ tools = [tvController,
 # ---------------------------------------------------------
 # Modelo
 # ---------------------------------------------------------
-
-model = ChatOllama(
-    model="qwen3.5:9b",
-    temperature=0,
-    num_predict=-1,
-    num_ctx=65536
-)
-
 # nvidia/nemotron-3-ultra-550b-a55b:free
 # openrouter/free
 # qwen/qwen3.5-9b
@@ -95,7 +93,7 @@ model = ChatOllama(
 #     temperature=0
 # )
 
-model = model.bind_tools(tools)
+agentModel = agentModel.bind_tools(tools)
 
 def getEnvironment():
     timezone = getCurrentTimezone()
@@ -107,19 +105,41 @@ def getEnvironment():
     }
 
 # ---------------------------------------------------------
+# Timing decorator for nodes
+# ---------------------------------------------------------
+def timed_node(node_name: str):
+    """Decorator to measure execution time of a node."""
+    def decorator(func):
+        def wrapper(state: State):
+            start = time.perf_counter()
+            result = func(state)
+            elapsed = time.perf_counter() - start
+            
+            # Store timing in state
+            node_timings = state.get("node_timings", {})
+            node_timings[node_name] = elapsed
+            result["node_timings"] = node_timings
+            
+            print(f"{node_name}: {elapsed:.4f}s")
+            return result
+        return wrapper
+    return decorator
+
+# ---------------------------------------------------------
 # Nodo del agente
 # ---------------------------------------------------------
 
+@timed_node("agent")
 def agent(state: State):
     environment = getEnvironment()
     if environment["location"]:
-        locationText = f"""\
+        locationText = f"""\\
         - City: {environment["location"]["city"]}
         - State: {environment["location"]["state"]}
         - Country: {environment["location"]["country"]}"""
     else:
         locationText = "No data available."
-    environmentText = f"""\
+    environmentText = f"""\\
         Current user environment:
         - Date and time: {environment["datetime"]}
         - Timezone: {environment["timezone"]}
@@ -135,18 +155,18 @@ def agent(state: State):
         )
         messages.append(
             SystemMessage(
-                content=f"Relevant facts about the user:\n{memoryText}"
+                content=f"Relevant facts about the user:\\n{memoryText}"
             )
         )
     if state["currentEpisode"]:
         messages.append(
                     SystemMessage(
-                        content=f"Summary of the last conversation: :\n{state["currentEpisode"]["content"]}"
+                        content=f"Summary of the last conversation: :\\n{state["currentEpisode"]["content"]}"
                     )
                 )
     messages.extend(state["messages"])
-    response = model.invoke(messages)
-    # print("\nMensaje actual: ", messages[:-1])
+    response = agentModel.invoke(messages)
+    # print("\\nMensaje actual: ", messages[:-1])
     return {
         "messages": [response]
     }
@@ -157,6 +177,7 @@ def agent(state: State):
 
 tool_node = ToolNode(tools)
 
+@timed_node("saveMessages")
 def saveMessages(state: State):
     for message in state["messages"]:
         message_id = addMessage(
@@ -169,6 +190,7 @@ def saveMessages(state: State):
         )
     return {}
 
+@timed_node("saveEpisode")
 def saveEpisode(state: State):
     messages = [
         message
@@ -181,7 +203,7 @@ def saveEpisode(state: State):
     ]
 
     llmText = "\n\n".join(
-        f"{message['role'].upper()}\n{message['content']}"
+        f"{message['role'].upper()}\\n{message['content']}"
         for message in formattedMessages
     )
     if state["currentEpisode"]:
@@ -191,6 +213,8 @@ def saveEpisode(state: State):
         mergeEpisode(state["currentEpisode"], formattedMessages)
         print("Created new episode")
     return {}
+
+@timed_node("loadMemories")
 def loadMemories(state: State):
     print("Loading memories...")
     userMessage = state["messages"][0].content
@@ -204,13 +228,17 @@ def saveMemories(currentEpisode: dict):
     for memory in newMemories:
         addMemory(1, memory, currentEpisode["id"])
 
+@timed_node("loadEpisode")
 def loadEpisode(state: State):
     print("Loading episode...")
     currentEpisode = getEpisode()
     userMessage = state["messages"][0].content
-    
+    if not currentEpisode:
+        return {
+            "currentEpisode": None
+        }
     if checkEpisodeRelevance(currentEpisode["content"], userMessage):
-        #Ask LLM if episode and message are compatible
+        # Ask LLM if episode and message are compatible
         return {
             "currentEpisode": currentEpisode
         }
@@ -229,7 +257,7 @@ def shouldContinue(state: State):
     if last_message.tool_calls:
         return "tools"
     # print(state["messages"])
-    return "saveMessages"    
+    return "saveMessages"
 
 # ---------------------------------------------------------
 # Construir grafo
@@ -270,23 +298,25 @@ app = graph.compile()
 # ---------------------------------------------------------
 # Ejecutar
 # ---------------------------------------------------------
-start = time.perf_counter()
 
-result = app.invoke({
-    "messages": [
-        {
-            "role": "user",
-            "content": "Cómo crees que podría definir un episode?"
-        }
-    ],
-    "memories": [],
-    # "task": "",
-    # "taskComplete": False
-})
-elapsed = time.perf_counter() - start
+def get_user_input():
+    """Get user input from console."""
+    print("\n" + "=" * 60)
+    print("Ingresa tu mensaje (presiona Enter para enviar, Ctrl+C para salir):")
+    print("=" * 60)
+    try:
+        user_input = input("> ").strip()
+        if not user_input:
+            print("Mensaje vacío. Intenta de nuevo.")
+            return get_user_input()
+        return user_input
+    except KeyboardInterrupt:
+        print("\n\nSaliendo...")
+        sys.exit(0)
+    except EOFError:
+        print("\n\nSaliendo...")
+        sys.exit(0)
 
-# print(result)
-# print(result["messages"][-1].content)
 def print_result(result):
     messages = result["messages"]
 
@@ -321,7 +351,7 @@ def print_result(result):
             # DEBUG
             # from pprint import pprint
 
-            # print("\nDEBUG - AIMessage completo:")
+            # print("\\nDEBUG - AIMessage completo:")
             # pprint(message.model_dump(), sort_dicts=False)
             llm_calls += 1
 
@@ -483,7 +513,7 @@ def print_result(result):
             content = getattr(message, "content", "")
 
             if content:
-                print(f"Contenido:\n{content}")
+                print(f"Contenido:\\n{content}")
 
     # =============================================================
     # RESUMEN
@@ -511,6 +541,47 @@ def print_result(result):
     if empty_responses:
         print(f"Respuestas vacías:  ⚠ {empty_responses}")
 
-    print("=" * 76)
-print_result(result)
+    # ---------------------------------------------------------
+    # Node timing summary
+    # ---------------------------------------------------------
+    node_timings = result.get("node_timings", {})
+    if node_timings:
+        print("\n" + "-" * 76)
+        print("                         NODE TIMINGS")
+        print("-" * 76)
+        total_node_time = 0
+        for node_name, elapsed in node_timings.items():
+            print(f"  {node_name:<20} {elapsed:.4f}s")
+            total_node_time += elapsed
+        print("-" * 76)
+        print(f"  {'TOTAL':<20} {total_node_time:.4f}s")
 
+    print("=" * 76)
+
+if __name__ == "__main__":
+    # Get user input from console
+    user_message = get_user_input()
+    
+    print(f"\nProcesando: \"{user_message}\"\n")
+    
+    start = time.perf_counter()
+
+    result = app.invoke({
+        "messages": [
+            {
+                "role": "user",
+                "content": user_message
+            }
+        ],
+        "memories": [],
+        "currentEpisode": None,
+        "node_timings": {}
+    })
+    elapsed = time.perf_counter() - start
+
+    print_result(result)
+
+    endAgent = time.perf_counter()
+
+    print(f"\nTotal execution time: {endAgent - startAgent:.2f}s")
+    print(f"Graph execution time: {elapsed:.2f}s")

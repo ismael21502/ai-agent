@@ -36,14 +36,9 @@ Desarrollar un agente de IA personal robusto que funcione correctamente en al me
 
 ## Flujo de ejecución
 
-```text
-START
-  → loadEpisode
-  → loadMemories
-  → agent
-      ├─ con tool_calls → tools → agent (ciclo)
-      └─ sin tool_calls → saveMessages → saveEpisode → END
-```
+<p align="center">
+  <img src="docs/AgentFlow.svg" alt="AI Agent Flow" >
+</p>
 
 El ciclo se repite mientras el modelo siga solicitando herramientas. Al finalizar, se guarda el episodio y se imprime el trazado.
 

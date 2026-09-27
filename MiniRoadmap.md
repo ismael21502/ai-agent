@@ -11,19 +11,19 @@
 - [x] **Delegación entre modelos**
 - [x] **LangGraph**
 - [x] **Flujo UNDERSTAND → PLAN → EXECUTE → OBSERVE**
+- [x] **Evaluación automática de completion**
 
 ### 📋 Pendiente
 - [ ] Confirmaciones
 - [ ] Sistema de permisos
-- [ ] Evaluación automática de completion
 
 ---
 
 ## 💾 Fase 2 — Estado
 
 ### 📋 Pendiente
-- [ ] SQLite
-- [ ] Memoria
+- [x] SQLite
+- [x] Memoria
 - [ ] Tasks
 - [ ] Scheduler
 - [ ] Persistencia del estado de ejecución

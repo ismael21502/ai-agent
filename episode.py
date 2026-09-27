@@ -1,7 +1,6 @@
-import ollama
 import sqlite3
 import json
-
+from llm import episodeRelevanceModel, episodeModel, getEmbedding
 from pydantic import BaseModel
 DB = "memory.db"
 class Path(BaseModel):
@@ -11,13 +10,6 @@ class Episode(BaseModel):
     topic: str
     summary: str
     relevant_paths: list[Path]
-#TODO: Esta función es compartida, debería ponerla en algún lado específico
-def getEmbedding(text: str):
-    response = ollama.embed(
-        model="qwen3-embedding:0.6b",
-        input=text
-    )
-    return response["embeddings"][0]
 
 def getLastEpisode(userId: int):
     conn = sqlite3.connect(DB)
@@ -163,18 +155,8 @@ def checkEpisodeRelevance(episode: str, userMessage: str):
     USER MESSAGE:
     {userMessage}
     """
-    response = ollama.chat(
-            model="Gemma4:e2b",
-            messages=[
-                {"role": "user", "content": prompt}
-            ],
-            think=False,
-            options={
-                "num_predict": 2048,
-                "num_ctx": 16384
-            }
-        )
-    llmResponse = response.message.content.strip().lower()
+    response = episodeRelevanceModel.invoke(prompt)
+    llmResponse = response.content.strip().lower()
 
     if llmResponse == "true":
         # print("\n\nEl episode es relevante\n\n")
@@ -362,28 +344,15 @@ Do not include explanations outside the JSON object.
         # "tool_results": ""
     }
     # print(dataForNewEpisode)
-    response = ollama.chat("Gemma4:e2b", messages=[
-                    {"role": "system", "content": systemPrompt},
-                    {"role": "user", "content": json.dumps(
-                        dataForNewEpisode,
-                        ensure_ascii=False
-                    )}
-                ],
-                format=Episode.model_json_schema(),
-                options={
-                    "temperature": 0
-                },
-                think=False)
-    result = Episode.model_validate_json(
-        response.message.content
-    )
+    structuredEpisodeModel = episodeModel.with_structured_output(Episode)
+    response = structuredEpisodeModel.invoke([("system", systemPrompt), ("user", json.dumps(dataForNewEpisode, ensure_ascii=False))])
 
     # messagesText = ""
     # # for message in result.messages_summary:
     # #     messagesText += f"{message.role.capitalize()}\n{message.content}\n"
     # # return 
     # newContent = f"\nTOPIC: {result.topic}\nSUMMARY: {result.summary}\nPATHS: \n{result.relevant_paths}\nUSER REQUEST: \nAGENT RESPONSE: \n"
-    newContent = result.model_dump()
+    newContent = response.model_dump()
     newContent["last_interaction"] = {
         "user_request": formatedMessages[0]["content"],
         "agent_response": formatedMessages[-1]["content"]
@@ -421,10 +390,13 @@ Elige una opción: """)
     start = time.perf_counter()
     if option == "1":
         episode = getEpisode()
-        print("="*20, "\n\tDATA")
-        print("="*20, f"\nUSER ID: {episode["user_id"]}\nCREATED AT: {episode["created_at"]}\nUPDATED AT: {episode["updated_at"]}")
-        print("="*23, "\n\tCONTENT")
-        print("="*23, f"\n{episode["content"]}")
+        if not episode:
+            print("No hay episode actual.")
+        else: 
+            print("="*20, "\n\tDATA")
+            print("="*20, f"\nUSER ID: {episode["user_id"]}\nCREATED AT: {episode["created_at"]}\nUPDATED AT: {episode["updated_at"]}")
+            print("="*23, "\n\tCONTENT")
+            print("="*23, f"\n{episode["content"]}")
     elif option == "2":
         questions = [
         # Claramente irrelevantes

@@ -1,4 +1,3 @@
-import ollama
 import math
 import sqlite3
 import json
@@ -9,6 +8,8 @@ from pydantic import BaseModel
 import os
 import sqlite3
 from pathlib import Path
+
+from llm import memoryExtractionModel, getEmbedding
 
 MODEL_PATH = Path(__file__).resolve().parents[2] / "models" / "Qwen3-Reranker-0.6B"
 
@@ -83,13 +84,6 @@ def cosineSimilarity(a, b):
         return 0
 
     return dot / (normA * normB)
-
-def getEmbedding(text: str):
-    response = ollama.embed(
-        model="qwen3-embedding:0.6b",
-        input=text
-    )
-    return response["embeddings"][0]
 
 def addMemory(user_id: int, content: str, source_episode_id: int | None = None):
     embedding = getEmbedding(content)
@@ -206,23 +200,17 @@ def extractMemories(episode: str) -> list[str]:
     memories list.
     Episode:
     {episode}"""
-    response = ollama.chat("qwen3.5:2b", messages=[
-                {"role": "user", "content": prompt}
-            ],
-            format=MemoryExtraction.model_json_schema(),
-            options={
-                "temperature": 0
-            },
-            think=False)
-    result = MemoryExtraction.model_validate_json(
-        response.message.content
-    )
+    structuredModel = memoryExtractionModel.with_structured_output(MemoryExtraction)
+    result = structuredModel.invoke(prompt)
     newMemories = [f"{result.entity}: {memory}" for memory in result.memories]
     return newMemories
 
 # print(searchMemory("Hola, podrías resumir el clima"))
 
 if __name__ == "__main__":
+    import time
+    start = time.perf_counter()
+
     # memories = print(extractMemories("""{
     # "Temperaturas: "
     # " - Mínima: ~16.5°C (al amanecer, alrededor de las 6 AM) "
@@ -247,3 +235,6 @@ if __name__ == "__main__":
         print(f"User_ID: {row[1]}, Episode_ID: {row[6]}, Content: {row[2]}")
 
     conn.close()
+    # initDb()
+    end = time.perf_counter()
+    print(f"Tiempo transcurrido: {end-start:.2f}")
