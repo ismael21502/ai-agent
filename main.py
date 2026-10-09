@@ -26,7 +26,8 @@ import sys
 from langchain_community.tools import DuckDuckGoSearchRun
 from llm import agentModel
 
-startAgent = time.perf_counter()
+from commands import handleCommand
+# startAgent = time.perf_counter()
 
 load_dotenv()
 
@@ -120,7 +121,7 @@ def timed_node(node_name: str):
             node_timings[node_name] = elapsed
             result["node_timings"] = node_timings
             
-            print(f"{node_name}: {elapsed:.4f}s")
+            # print(f"{node_name}: {elapsed:.4f}s")
             return result
         return wrapper
     return decorator
@@ -184,10 +185,10 @@ def saveMessages(state: State):
             user_id=1,
             message=message
         )
-        print(
-            f"Guardado: {message.__class__.__name__} "
-            f"(id={message_id})"
-        )
+        # print(
+        #     f"Guardado: {message.__class__.__name__} "
+        #     f"(id={message_id})"
+        # )
     return {}
 
 @timed_node("saveEpisode")
@@ -201,22 +202,17 @@ def saveEpisode(state: State):
         serializeMessage(message)
         for message in messages
     ]
-
-    llmText = "\n\n".join(
-        f"{message['role'].upper()}\\n{message['content']}"
-        for message in formattedMessages
-    )
     if state["currentEpisode"]:
         mergeEpisode(state["currentEpisode"], formattedMessages)
-        print(f"Updated episode (id={state["currentEpisode"]['id']})")
+        # print(f"Updated episode (id={state["currentEpisode"]['id']})")
     else:
         mergeEpisode(state["currentEpisode"], formattedMessages)
-        print("Created new episode")
+        # print("Created new episode")
     return {}
 
 @timed_node("loadMemories")
 def loadMemories(state: State):
-    print("Loading memories...")
+    # print("Loading memories...")
     userMessage = state["messages"][0].content
     memories = searchMemory(1, userMessage)
     return {
@@ -230,7 +226,7 @@ def saveMemories(currentEpisode: dict):
 
 @timed_node("loadEpisode")
 def loadEpisode(state: State):
-    print("Loading episode...")
+    # print("Loading episode...")
     currentEpisode = getEpisode()
     userMessage = state["messages"][0].content
     if not currentEpisode:
@@ -238,11 +234,13 @@ def loadEpisode(state: State):
             "currentEpisode": None
         }
     if checkEpisodeRelevance(currentEpisode["content"], userMessage):
+        # print("Episode relevante")
         # Ask LLM if episode and message are compatible
         return {
             "currentEpisode": currentEpisode
         }
     else:
+        # print("Episode irrelevante, guardar memorias")
         saveMemories(currentEpisode)
         return {
         "currentEpisode": None
@@ -299,31 +297,40 @@ app = graph.compile()
 # Ejecutar
 # ---------------------------------------------------------
 
-def get_user_input():
+def getUserInput():
     """Get user input from console."""
     print("\n" + "=" * 60)
     print("Ingresa tu mensaje (presiona Enter para enviar, Ctrl+C para salir):")
     print("=" * 60)
     try:
-        user_input = input("> ").strip()
-        if not user_input:
+        userInput = input("> ").strip()
+        if not userInput:
             print("Mensaje vacío. Intenta de nuevo.")
-            return get_user_input()
-        return user_input
+            return getUserInput()
+        return userInput
     except KeyboardInterrupt:
         print("\n\nSaliendo...")
         sys.exit(0)
     except EOFError:
         print("\n\nSaliendo...")
         sys.exit(0)
-
-def print_result(result):
+def printResult(result):
+    messages = result.get("messages", [])
+    for message in reversed(messages):
+        message_type = message.__class__.__name__
+        if message_type == "AIMessage":
+            tool_calls = getattr(message, "tool_calls", [])
+            if not tool_calls:
+                content = getattr(message, "content", "")
+                if content:
+                    print(f"\nAgente: {content}\n")
+                    return
+    print("\nAgente: [Sin respuesta]\n")
+def printDebugResult(result):
     messages = result["messages"]
-
     print("\n" + "=" * 76)
     print("                              AGENT TRACE")
     print("=" * 76)
-
     total_input_tokens = 0
     total_output_tokens = 0
     total_llm_time = 0
@@ -331,35 +338,28 @@ def print_result(result):
     llm_calls = 0
     empty_responses = 0
     tools_used = []
-
     for i, message in enumerate(messages):
         message_type = message.__class__.__name__
-
         print(f"\n[{i}] {message_type}")
         print("-" * 76)
-
         # ---------------------------------------------------------
         # Human message
         # ---------------------------------------------------------
         if message_type == "HumanMessage":
             print(f"Usuario: {message.content}")
-
         # ---------------------------------------------------------
         # AI message
         # ---------------------------------------------------------
         elif message_type == "AIMessage":
             # DEBUG
             # from pprint import pprint
-
             # print("\\nDEBUG - AIMessage completo:")
             # pprint(message.model_dump(), sort_dicts=False)
             llm_calls += 1
-
             content = getattr(message, "content", "")
             tool_calls = getattr(message, "tool_calls", [])
             metadata = getattr(message, "response_metadata", {}) or {}
             usage = getattr(message, "usage_metadata", {}) or {}
-
             # -----------------------------------------------------
             # Tokens
             # -----------------------------------------------------
@@ -368,16 +368,13 @@ def print_result(result):
                 or metadata.get("prompt_eval_count")
                 or 0
             )
-
             output_tokens = (
                 usage.get("output_tokens")
                 or metadata.get("eval_count")
                 or 0
             )
-
             total_input_tokens += input_tokens
             total_output_tokens += output_tokens
-
             # -----------------------------------------------------
             # Tiempos de Ollama
             # Los valores de Ollama están en nanosegundos
@@ -386,20 +383,16 @@ def print_result(result):
             load_duration = metadata.get("load_duration")
             prompt_duration = metadata.get("prompt_eval_duration")
             eval_duration = metadata.get("eval_duration")
-
             def ns_to_seconds(value):
                 if value is None:
                     return None
                 return value / 1_000_000_000
-
             total_s = ns_to_seconds(total_duration)
             load_s = ns_to_seconds(load_duration)
             prompt_s = ns_to_seconds(prompt_duration)
             eval_s = ns_to_seconds(eval_duration)
-
             if total_s is not None:
                 total_llm_time += total_s
-
             # -----------------------------------------------------
             # TPS
             # -----------------------------------------------------
@@ -408,74 +401,55 @@ def print_result(result):
                 if input_tokens and prompt_s and prompt_s > 0
                 else None
             )
-
             output_tps = (
                 output_tokens / eval_s
                 if output_tokens and eval_s and eval_s > 0
                 else None
             )
-
             # -----------------------------------------------------
             # Mostrar estadísticas de la llamada
             # -----------------------------------------------------
             print("LLM call:")
-
             if total_s is not None:
                 print(f"  Tiempo total:     {total_s:.2f} s")
-
             if load_s is not None:
                 print(f"  Carga modelo:     {load_s:.2f} s")
-
             if prompt_s is not None:
                 print(f"  Procesamiento:    {prompt_s:.2f} s")
-
             if eval_s is not None:
                 print(f"  Generación:       {eval_s:.2f} s")
-
             if input_tokens:
                 print(f"  Input tokens:     {input_tokens:,}")
-
             if output_tokens:
                 print(f"  Output tokens:    {output_tokens:,}")
-
             if input_tps is not None:
                 print(f"  Input TPS:        {input_tps:.1f}")
-
             if output_tps is not None:
                 print(f"  Output TPS:       {output_tps:.1f}")
-
             # -----------------------------------------------------
             # Tool calls
             # -----------------------------------------------------
             if tool_calls:
                 print("\nTool calls:")
-
                 for call in tool_calls:
                     name = call.get("name", "unknown")
                     args = call.get("args", {})
                     call_id = call.get("id")
-
                     total_tool_calls += 1
-
                     if name not in tools_used:
                         tools_used.append(name)
-
                     print(f"  → {name}")
-
                     if args:
                         for key, value in args.items():
                             print(f"      {key}: {value}")
-
                     if call_id:
                         print(f"      id: {call_id}")
-
             # -----------------------------------------------------
             # Respuesta final
             # -----------------------------------------------------
             if content:
                 print("\nContenido:")
                 print(content)
-
             elif not tool_calls:
                 empty_responses += 1
                 print("\n⚠ ADVERTENCIA: AIMessage vacío")
@@ -488,59 +462,44 @@ def print_result(result):
                     "additional_kwargs",
                     {}
                 ) or {}
-
                 if additional_kwargs:
                     print("  additional_kwargs:")
                     print(f"    {additional_kwargs}")
-
         # ---------------------------------------------------------
         # Tool message
         # ---------------------------------------------------------
         elif message_type == "ToolMessage":
-
             tool_name = getattr(message, "name", "unknown")
             content = getattr(message, "content", "")
-
             print(f"Tool: {tool_name}")
-
             print("Resultado:")
             print(content)
-
         # ---------------------------------------------------------
         # Cualquier otro tipo de mensaje
         # ---------------------------------------------------------
         else:
             content = getattr(message, "content", "")
-
             if content:
                 print(f"Contenido:\\n{content}")
-
     # =============================================================
     # RESUMEN
     # =============================================================
-
     print("\n" + "=" * 76)
     print("                               SUMMARY")
     print("=" * 76)
-
     print(f"LLM calls:          {llm_calls}")
     print(f"Tool calls:         {total_tool_calls}")
-
     if tools_used:
         print(f"Tools usadas:       {', '.join(tools_used)}")
     else:
         print("Tools usadas:       Ninguna")
-
     print(f"Input tokens:       {total_input_tokens:,}")
     print(f"Output tokens:      {total_output_tokens:,}")
     print(f"Total tokens:       {total_input_tokens + total_output_tokens:,}")
-
     if total_llm_time > 0:
         print(f"Tiempo LLM:         {total_llm_time:.2f} s")
-
     if empty_responses:
         print(f"Respuestas vacías:  ⚠ {empty_responses}")
-
     # ---------------------------------------------------------
     # Node timing summary
     # ---------------------------------------------------------
@@ -555,33 +514,42 @@ def print_result(result):
             total_node_time += elapsed
         print("-" * 76)
         print(f"  {'TOTAL':<20} {total_node_time:.4f}s")
-
     print("=" * 76)
 
 if __name__ == "__main__":
-    # Get user input from console
-    user_message = get_user_input()
-    
-    print(f"\nProcesando: \"{user_message}\"\n")
-    
-    start = time.perf_counter()
+    state = {
+        "debugMode": False
+    }
+    while True:
+        # Get user input from console
+        userMessage = getUserInput()
+        command = userMessage.strip().lower()
 
-    result = app.invoke({
-        "messages": [
-            {
-                "role": "user",
-                "content": user_message
-            }
-        ],
-        "memories": [],
-        "currentEpisode": None,
-        "node_timings": {}
-    })
-    elapsed = time.perf_counter() - start
-
-    print_result(result)
-
-    endAgent = time.perf_counter()
-
-    print(f"\nTotal execution time: {endAgent - startAgent:.2f}s")
-    print(f"Graph execution time: {elapsed:.2f}s")
+        if command.startswith("/"):
+            handleCommand(command, state)
+            continue
+        # print(f"\nProcesando: \"{userMessage}\"\n")
+        start = time.perf_counter()
+        try:
+            result = app.invoke({
+                "messages": [
+                    {
+                        "role": "user",
+                        "content": userMessage
+                    }
+                ],
+                "memories": [],
+                "currentEpisode": None,
+                "node_timings": {}
+            })
+        except Exception as e:
+            print("Ocurrió un error en la ejecución: ", e)
+            continue
+        elapsed = time.perf_counter() - start
+        if state["debugMode"]:
+            printDebugResult(result)
+        else:
+            printResult(result)
+        # endAgent = time.perf_counter()
+        # print(f"\nTotal execution time: {endAgent - startAgent:.2f}s")
+        print(f"Graph execution time: {elapsed:.2f}s")

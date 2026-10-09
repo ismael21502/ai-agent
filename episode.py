@@ -184,93 +184,115 @@ def createEpisode(userId: int, content: str):
     conn.close()
     return episodeId
 
+# def isRequestIndepentent(userMessage: str):
+#     questions = {
+#         "dependency": {
+#             "type": "choice",
+#             "instructions": (
+#                 "Can the user's request be fully understood and "
+#                 "addressed without information from the previous "
+#                 "conversation? Consider whether the request contains "
+#                 "implicit references to previous topics, decisions, "
+#                 "files, objects, or information. A request can be "
+#                 "grammatically complete but still depend on previous "
+#                 "conversation context."
+#             ),
+#             "criteria": {
+#                 "independent": (
+#                     "The request is self-contained. It can be "
+#                     "understood and addressed correctly without "
+#                     "information from the previous conversation."
+#                 ),
+#                 "dependent": (
+#                     "The request depends on information from the "
+#                     "previous conversation to be understood or "
+#                     "addressed correctly. It may contain implicit "
+#                     "references such as 'it', 'that', 'the other one', "
+#                     "'the application', or similar references whose "
+#                     "meaning comes from previous context."
+#                 ),
+#                 "uncertain": (
+#                     "It is unclear whether the request depends on "
+#                     "previous conversation context. There is not "
+#                     "enough information to confidently determine "
+#                     "whether the request is self-contained."
+#                 )
+#             }
+#         }
+#     }
+#     result = router.predict({
+#             'request': userMessage
+#         }, questions)
+#     answer = result["answers"]["dependency"]
+#     prediction = answer["choice"]
+#     confidence = answer["answer_confidence"]
+#     return {
+#         'prediction': prediction,
+#         'confidence': confidence
+#     }
 def isRequestIndepentent(userMessage: str):
     questions = {
         "dependency": {
             "type": "choice",
             "instructions": (
-                "Can the user's request be fully understood and "
-                "addressed without information from the previous "
-                "conversation? Consider whether the request contains "
-                "implicit references to previous topics, decisions, "
-                "files, objects, or information. A request can be "
-                "grammatically complete but still depend on previous "
-                "conversation context."
+                "Which best describes the request's need for conversational context?"
             ),
             "criteria": {
                 "independent": (
-                    "The request is self-contained. It can be "
-                    "understood and addressed correctly without "
-                    "information from the previous conversation."
+                    "The request can be understood and answered from the current "
+                    "message alone. It may refer to a topic or subject, but it does "
+                    "not require knowing what was said earlier."
                 ),
+
                 "dependent": (
-                    "The request depends on information from the "
-                    "previous conversation to be understood or "
-                    "addressed correctly. It may contain implicit "
-                    "references such as 'it', 'that', 'the other one', "
-                    "'the application', or similar references whose "
-                    "meaning comes from previous context."
+                    "The request cannot be correctly understood or answered from the "
+                    "current message alone. It requires information from earlier "
+                    "messages, such as the meaning of a reference, previous choice, "
+                    "or previously established object."
                 ),
-                "uncertain": (
-                    "It is unclear whether the request depends on "
-                    "previous conversation context. There is not "
-                    "enough information to confidently determine "
-                    "whether the request is self-contained."
-                )
             }
         }
     }
-    result = router.predict({
-            'request': userMessage
-        }, questions)
+    result = router.predict(
+        {
+            "request": userMessage
+        },
+        questions
+    )
     answer = result["answers"]["dependency"]
-    prediction = answer["choice"]
-    confidence = answer["answer_confidence"]
     return {
-        'prediction': prediction,
-        'confidence': confidence
+        "prediction": answer["choice"],
+        "confidence": answer["answer_confidence"]
     }
 
 def isEpisodeRelevant(context: dict, userMessage: str):
     questions = {
-        "relevance": {
+    "relevance": {
         "type": "choice",
         "instructions": (
-            "Does the previous conversation contain information "
-            "that would be useful for correctly understanding "
-            "or addressing the user's current request? "
-            "Consider whether it provides relevant facts, "
-            "decisions, preferences, constraints, or other "
-            "context that could improve the response. "
-            "Do not consider the context relevant merely because "
-            "it discusses the same general topic."
+            "Does the user's current request concern the "
+            "specific work or topic represented by the episode?"
         ),
         "criteria": {
-            "dependent": (
-                "The previous conversation contains information "
-                "that is useful for understanding or addressing "
-                "the current request. Using this context could "
-                "improve the accuracy, relevance, or continuity "
-                "of the response."
+            "relevant": (
+                "The request continues, asks about, modifies, "
+                "troubleshoots, or adds to the same project or "
+                "subject described in the episode. It can be "
+                "fully understood on its own; it does not need "
+                "to refer to earlier messages."
             ),
-            "independent": (
-                "The current request can be addressed without "
-                "any useful information from the previous "
-                "conversation. The context is unrelated or "
-                "provides no meaningful benefit to the response."
-            ),
-            "uncertain": (
-                "It is unclear whether the previous conversation "
-                "would provide meaningful help. The available "
-                "information is insufficient to determine "
-                "whether the context is relevant."
-                )
-            }
+            "irrelevant": (
+                "The request concerns a separate task or topic "
+                "that does not belong to the specific work "
+                "described in the episode. Sharing a broad "
+                "subject or incidental keywords is not enough."
+            )
         }
     }
+}
     result = router.predict({
-        'context': context,
-        'text': userMessage
+        'episode': context,
+        'request': userMessage
     }, questions)
     answer = result["answers"]["relevance"]
     prediction = answer["choice"]
@@ -284,22 +306,12 @@ def checkEpisodeRelevanceLaya(episode: str, userMessage: str) -> bool:
         "summary": episode["summary"]
     }
     dependencyCheck = isRequestIndepentent(userMessage)
-    dependencyRoute = (
-        "independent"
-        if dependencyCheck["prediction"] in ("independent", "uncertain")
-        else "dependent"
-    )
     # print("Dependency check:", dependencyRoute)
     relevanceCheck = isEpisodeRelevant(context, userMessage)
-    relevanceRoute = (
-        "dependent"
-        if relevanceCheck["prediction"] in ("dependent", "uncertain")
-        else "independent"
-    )
     # print("Relevance check:", relevanceRoute)
     return (
-        dependencyRoute == "dependent"
-        or relevanceRoute == "dependent"
+        dependencyCheck == "dependent"
+        or relevanceCheck == "dependent"
     )
 
 def updateEpisode(episodeId: int, content: str):
@@ -577,7 +589,7 @@ Elige una opción: """)
         episode = json.dumps(episode)
         # episode = getEpisode()["content"]
         for case in testCases:
-            prediction = checkEpisodeRelevance(episode, case["question"])
+            prediction = checkEpisodeRelevanceLaya(episode, case["question"])
             expected = case["relevant"]
             isCorrect = prediction == expected
             correct += isCorrect

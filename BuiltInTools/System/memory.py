@@ -145,7 +145,7 @@ def searchMemory(user_id: int, query: str, topK: int = 3, embTopK: int = 15):
         memory["value"]
         for memory in embTop
     ]
-    print("EmbTopK:\n", documents)
+    # print("EmbTopK:\n", documents)
     scores = reranker.predict([
         (query, document)
         for document in documents
@@ -156,8 +156,8 @@ def searchMemory(user_id: int, query: str, topK: int = 3, embTopK: int = 15):
         reverse=True
     )
     # print("Selected documents:")
-    for memory, score in sortedDocuments[:topK]:
-        print(score, memory["value"])
+    # for memory, score in sortedDocuments[:topK]:
+    #     print(score, memory["value"])
     return [
         memory["value"]
         for memory, score in sortedDocuments[:topK]
@@ -210,7 +210,14 @@ def extractMemories(episode: str) -> list[str]:
 if __name__ == "__main__":
     import time
     start = time.perf_counter()
-
+    option = input("""1. Probar searchMemory 
+    Elige tu opción: """)
+    if option == '1':
+        # query = input("Query: ")
+        query = "Podemos añadir una herramienta OSINT al agente?"
+        searchMemory(1, query, embTopK=5)
+    else:
+        print("Opción no válida")
     # memories = print(extractMemories("""{
     # "Temperaturas: "
     # " - Mínima: ~16.5°C (al amanecer, alrededor de las 6 AM) "
@@ -225,16 +232,16 @@ if __name__ == "__main__":
     # "En resumen: Será un día soleado y cálido durante el día, con temperaturas agradables para la noche. No hay riesgo de lluvia."
     # }"""))
 
-    conn = sqlite3.connect(DB)
+    # conn = sqlite3.connect(DB)
 
-    # 1. Execute the query and fetch all matching rows
-    rows = conn.execute(""" SELECT * FROM memories """).fetchall()
+    # # 1. Execute the query and fetch all matching rows
+    # rows = conn.execute(""" SELECT * FROM memories """).fetchall()
 
-    # 2. Iterate through and print each row
-    for row in rows:
-        print(f"User_ID: {row[1]}, Episode_ID: {row[6]}, Content: {row[2]}")
+    # # 2. Iterate through and print each row
+    # for row in rows:
+    #     print(f"User_ID: {row[1]}, Episode_ID: {row[6]}, Content: {row[2]}")
 
-    conn.close()
-    # initDb()
+    # conn.close()
+    # # initDb()
     end = time.perf_counter()
     print(f"Tiempo transcurrido: {end-start:.2f}")
