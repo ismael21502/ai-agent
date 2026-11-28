@@ -3,8 +3,8 @@ Núcleo del agente
 *Sistema de tools: permite al agente interactuar con archivos, datos y servicios externos.
 *Tools estructuradas: devuelven operación, estado/éxito, ruta, contenido, errores, etc., para reducir malas interpretaciones.
 *Búsqueda de archivos recursiva: find() determinista, con exclusión de directorios irrelevantes como .git, node_modules, __pycache__, etc.
-Memoria: almacenar información persistente del usuario y del funcionamiento del agente.
-Base de datos: usar SQLite como almacenamiento local inicial del agente.
+*Memoria: almacenar información persistente del usuario y del funcionamiento del agente.
+*Base de datos: usar SQLite como almacenamiento local inicial del agente.
 Scheduler: ejecutar/despertar al agente en una fecha u hora determinada.
 **Delegación a modelos especializados: permitir que el orquestador llame a modelos más adecuados para escritura, análisis, programación, etc.
 *Control de ejecución: saber cuándo continuar utilizando tools y cuándo terminar porque ya tiene suficiente información.
@@ -14,6 +14,7 @@ Arquitectura local-first/privacy-first: minimizar la dependencia de servicios ex
 
 Integraciones futuras
 *Correo: leer, buscar, redactar y enviar emails.
+Ubicación: Utilizar ubicación por IP por defecto, pero dar la posibilidad al usuario de configurar la suya
 Calendario: consultar y administrar eventos y citas.
 Recordatorios: crear y administrar recordatorios temporales.
 Domótica: controlar dispositivos y automatizaciones mediante Home Assistant.
@@ -37,6 +38,6 @@ Flujo deseado del agente:
 Ahora mismo seguiré con:
 1. Delegación entre modelos (listo)
 2. Scheduler básico
-3. SQLite como almacenamiento
-4. Memoria
+3. SQLite como almacenamiento (listo)
+4. Memoria (listo)
 5. Primera integración real

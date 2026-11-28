@@ -1,7 +1,7 @@
 from typing import Annotated
 from typing_extensions import TypedDict
 
-from langchain_core.messages import AnyMessage, ToolMessage, HumanMessage
+from langchain_core.messages import AnyMessage, ToolMessage, HumanMessage, SystemMessage
 from langgraph.graph import StateGraph, START, END
 from langgraph.graph.message import add_messages
 from langgraph.prebuilt import ToolNode
@@ -9,7 +9,6 @@ from langgraph.prebuilt import ToolNode
 from langchain_openai import ChatOpenAI
 from langchain_ollama import ChatOllama
 from langchain_core.tools import tool
-from langchain_core.messages import SystemMessage
 from BuiltInTools.tvController import tvController
 from BuiltInTools.modelSelector import delegateToAI
 from BuiltInTools.Files.fileManager import listFiles, readFile, findFiles, overwriteFile, createDirectory, moveFile
@@ -26,7 +25,8 @@ import sys
 from langchain_community.tools import DuckDuckGoSearchRun
 from llm import agentModel
 
-from commands import handleCommand
+from commands import handleCommand, Agent
+
 # startAgent = time.perf_counter()
 
 load_dotenv()
@@ -517,6 +517,7 @@ def printDebugResult(result):
     print("=" * 76)
 
 if __name__ == "__main__":
+    agentState = Agent()
     state = {
         "debugMode": False
     }
@@ -526,7 +527,8 @@ if __name__ == "__main__":
         command = userMessage.strip().lower()
 
         if command.startswith("/"):
-            handleCommand(command, state)
+            # handleCommand(command, state)
+            agentState.handleCommand(command)
             continue
         # print(f"\nProcesando: \"{userMessage}\"\n")
         start = time.perf_counter()
@@ -546,7 +548,7 @@ if __name__ == "__main__":
             print("Ocurrió un error en la ejecución: ", e)
             continue
         elapsed = time.perf_counter() - start
-        if state["debugMode"]:
+        if agentState.debugMode:
             printDebugResult(result)
         else:
             printResult(result)

@@ -16,6 +16,7 @@
 ### 📋 Pendiente
 - [ ] Confirmaciones
 - [ ] Sistema de permisos
+- [ ] Crear Agent Service y Agent Config
 
 ---
 
